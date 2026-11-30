@@ -459,7 +459,8 @@ func (App) Resume() error {
 // ClearLogs 清空引擎日志（仅本机文件）。
 func (App) ClearLogs() error {
 	home, _ := os.UserHomeDir()
-	return os.WriteFile(filepath.Join(home, ".tunnelport", "engine.log"), nil, 0o600)
+	return os.WriteFile(filepath.Join(home, ".tunnelport", "engine.log"),
+		[]byte(time.Now().Format(time.RFC3339)+" 日志已清空\n"), 0o600)
 }
 
 // lastURLPath 上次成功配对的链接（重启免重配 / 重配页回填，v1.5）。
@@ -694,6 +695,9 @@ func tailLogs(n int) []string {
 		return nil
 	}
 	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(strings.TrimSpace(string(b))) == 0 {
+		return nil // 空文件返回空列表（Split("") 会产生幽灵空行，v1.0.39）
+	}
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
