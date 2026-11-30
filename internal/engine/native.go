@@ -42,6 +42,10 @@ const nativeProtoVersion = "1"
 
 var errNativeAuth = errors.New("token 不匹配")
 
+// ErrAuthRejected 客户端被服务端拒鉴权（token 不匹配 / 设备被拒 / token 已换）。
+// 重连循环用它区分“网络问题”与“鉴权问题”，连续多次被拒时给出多实例提示。
+var ErrAuthRejected = errors.New("服务端拒绝鉴权")
+
 type nativeHandshake struct {
 	Token    string   `json:"t"`
 	Version  string   `json:"v"`
@@ -432,8 +436,9 @@ func (n *nativeEngine) loop(ctx context.Context, cfg Config) {
 			n.set(Failed, fmt.Sprintf("连续重连 %d 次未恢复: %v", attempt, err), "跑 tp doctor 按提示排查")
 			return
 		}
+		hint := authRejectHint(err, attempt)
 		d := jitter(backoffs[min(attempt-1, len(backoffs)-1)])
-		n.set(Reconnecting, fmt.Sprintf("第 %d 次重连（%v）", attempt, err), "")
+		n.set(Reconnecting, fmt.Sprintf("第 %d 次重连（%v）", attempt, err), hint)
 		select {
 		case <-ctx.Done():
 			return
@@ -649,6 +654,36 @@ func (n *nativeEngine) serveConn(ctx context.Context, conn net.Conn, cfg Config,
 	return
 }
 
+// checkAuthResp 判断握手响应：被拒返回 ErrAuthRejected（含旧版裸 ERR：token 不匹配），
+// 设备被移除时作废设备身份（重新配对即以新身份回归）。
+func checkAuthResp(resp []byte, cfg Config) error {
+	s := string(resp)
+	if strings.HasPrefix(s, "{") && strings.Contains(s, "err") {
+		nlog("client: 被拒（%s）", resp)
+		if strings.Contains(s, "已移除") {
+			resetDeviceID(cfg)
+		}
+		return fmt.Errorf("%w: %s", ErrAuthRejected, s)
+	}
+	if s == "ERR" {
+		// token 不匹配（旧响应）：服务端可能在跑另一个 token 不同的实例
+		nlog("client: 鉴权被拒（token 不匹配，ERR）")
+		return fmt.Errorf("%w: token 不匹配", ErrAuthRejected)
+	}
+	return nil
+}
+
+// authRejectHint 连续多次鉴权被拒时的可操作提示；不满足条件返回空串。
+func authRejectHint(err error, attempt int) string {
+	if errors.Is(err, ErrAuthRejected) && attempt >= 3 {
+		// 2026-11-30 事故：服务端多个 tp serve 并存（各自维护设备状态）时，
+		// 客户端被随机分到不认识自己设备的实例上，表现为反复 connected/disconnected。
+		return "连续多次鉴权被拒：服务端可能存在多个中继实例或 token 已更换。" +
+			"请在服务端检查（systemctl status tunnelport / ps aux | grep tp），同一 token 只保留一个实例"
+	}
+	return ""
+}
+
 // runClient：connect 侧 —— 拨出、鉴权、按流拨本地。
 func (n *nativeEngine) runClient(ctx context.Context, cfg Config) error {
 	// URL 参考端口（服务端为旧版本时回退显示用）
@@ -696,12 +731,8 @@ func (n *nativeEngine) runClient(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(string(resp), "{") && strings.Contains(string(resp), "err") {
-		nlog("client: 被拒（%s）", resp)
-		if strings.Contains(string(resp), "已移除") {
-			resetDeviceID(cfg) // 作废设备身份：重新配对即以新身份回归
-		}
-		return fmt.Errorf("服务端拒绝：%s", resp)
+	if err := checkAuthResp(resp, cfg); err != nil {
+		return err
 	}
 	assigned := map[string]int{}
 	if strings.HasPrefix(string(resp), "{") {
