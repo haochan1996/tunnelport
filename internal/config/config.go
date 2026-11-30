@@ -21,6 +21,7 @@ type State struct {
 	TokenFP   string `json:"token_fp"` // token 指纹，仅用于比对提示
 	PID       int    `json:"pid"`
 	Version   string `json:"version"`
+	StartedAt string `json:"started_at,omitempty"` // 进程启动时间（serve 多实例防护：判断哪个实例是权威）
 	UpdatedAt string `json:"updated_at"`
 }
 

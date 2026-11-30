@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -87,6 +88,13 @@ func runServe(flagPort int, flagBind, flagToken string, flagPublic int, flagHeal
 	}
 	if !tokenx.Valid(token) {
 		return fmt.Errorf("token 不合法（应为 52 位 Base32，可用 --token 留空自动生成）")
+	}
+
+	// 多实例防护（2026-11-30 事故）：状态文件里同一 token 的实例还活着就拒绝启动，
+	// 绝不静默双活 —— 双实例并存时客户端连到不认识自己设备的实例即被断开，
+	// 表现为手机/电脑反复重连。
+	if err := guardSingleInstance(config.Fingerprint(token)); err != nil {
+		return err
 	}
 
 	// FR-1 环境自检（快速路径，不阻塞主流程超过 10s）。
@@ -188,12 +196,13 @@ func runServe(flagPort int, flagBind, flagToken string, flagPublic int, flagHeal
 
 	// 持久化状态（不含明文 token，FR-3.4）。
 	_ = config.SaveState(&config.State{
-		Role:    "serve",
-		Entry:   address.EntryURL(entryHost, publicPort), // 有效端口（port-base 顺延后），非 CLI 默认值
-		Control: address.EntryURL(entryHost, ctrl),
-		TokenFP: config.Fingerprint(token),
-		Version: version,
-		PID:     os.Getpid(),
+		Role:      "serve",
+		Entry:     address.EntryURL(entryHost, publicPort), // 有效端口（port-base 顺延后），非 CLI 默认值
+		Control:   address.EntryURL(entryHost, ctrl),
+		TokenFP:   config.Fingerprint(token),
+		Version:   version,
+		PID:       os.Getpid(),
+		StartedAt: time.Now().Format(time.RFC3339),
 	})
 
 	fmt.Printf(`
@@ -239,6 +248,30 @@ func runServe(flagPort int, flagBind, flagToken string, flagPublic int, flagHeal
 	// 阻塞到 Ctrl-C / SIGTERM（docker stop / systemctl stop），退出时 defer Stop 清理临时目录并杀子进程（#2）。
 	<-ctx.Done()
 	fmt.Println("\n正在停止…")
+	return nil
+}
+
+// guardSingleInstance 多实例防护：读 state.json，发现同 token 的存活 serve 实例即报错退出，
+// 并给出接管/停止指引。旧实例进程已死（残留状态）则正常接管。
+// 不同 token 的实例只警告不阻止（有意跑第二个中继的场景），但端口分配会避开对方。
+func guardSingleInstance(fp string) error {
+	s, err := config.LoadState()
+	if err != nil || s == nil || s.Role != "serve" || s.PID == os.Getpid() {
+		return nil
+	}
+	if !config.ProcAlive(s.PID) {
+		return nil // 旧实例已死：残留状态文件，正常接管
+	}
+	if s.TokenFP == fp {
+		return fmt.Errorf("检测到已在运行的 tp serve 实例（pid %d，启动于 %s，入口 %s，token 指纹 %s）。\n"+
+			"同一台机器同一 token 只允许一个中继实例，否则客户端会被随机分到不同实例而反复断开重连。\n"+
+			"  · 停掉旧实例再启动：  sudo systemctl stop tunnelport   或   kill %d\n"+
+			"  · 若确认旧实例已被外部杀掉但仍报此错，删除残留状态：  rm ~/.tunnelport/state.json",
+			s.PID, s.StartedAt, s.Entry, s.TokenFP, s.PID)
+	}
+	fmt.Printf("⚠ 本机已有一个 tp serve 实例（pid %d，token 指纹 %s，入口 %s）在运行；\n"+
+		"本次将以不同 token 启动另一个中继（端口自动避开）。若非有意为之，请先停掉旧实例。\n",
+		s.PID, s.TokenFP, s.Entry)
 	return nil
 }
 
