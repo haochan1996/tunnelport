@@ -9,11 +9,11 @@ import (
 // 开机自启只驻托盘；连不上（失败/无配对/超时）才把主窗口亮出来；连上就一直不打扰。
 func TestBootReveal(t *testing.T) {
 	cases := []struct {
-		name      string
-		state     string
-		waited    time.Duration
-		wantShow  bool
-		wantDone  bool
+		name     string
+		state    string
+		waited   time.Duration
+		wantShow bool
+		wantDone bool
 	}{
 		{"已连接不打扰", "已连接", 0, false, true},
 		{"连接中继续等", "连接中", 5 * time.Second, false, false},
