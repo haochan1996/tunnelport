@@ -16,7 +16,7 @@ import (
 // State 是 tp 的本地持久化状态（status / doctor 都从这里读）。
 type State struct {
 	Role      string `json:"role"`     // serve | connect
-	Entry     string `json:"entry"`    // 最终入口 host:port（手机填这个）
+	Entry     string `json:"entry"`    // 最终入口 host:port（填进 Orca 配对页的「自定义地址」）
 	Control   string `json:"control"`  // rathole 控制通道 host:port
 	TokenFP   string `json:"token_fp"` // token 指纹，仅用于比对提示
 	PID       int    `json:"pid"`

@@ -94,7 +94,7 @@ func onReady() {
 	mStatus = systray.AddMenuItem("状态：连接中…", "当前连接状态")
 	mStatus.Disable()
 	systray.AddSeparator()
-	mCopy := systray.AddMenuItem("复制入口地址", "复制到剪贴板，粘贴到 Orca 桌面端")
+	mCopy := systray.AddMenuItem("复制入口地址", "复制到剪贴板，填进 Orca 配对页的「自定义地址」")
 	mQR := systray.AddMenuItem("显示入口二维码", "浏览器打开（手机可扫）")
 	systray.AddSeparator()
 	mAuto = systray.AddMenuItem("开机自启", "重启后自动连接")
@@ -210,6 +210,7 @@ func showQR() {
 	sb.WriteString(`<!doctype html><meta charset="utf-8"><title>tunnelport</title>`)
 	sb.WriteString(`<body style="font-family:system-ui;background:#F5F6F4;color:#141A17;text-align:center;padding:40px">`)
 	sb.WriteString(`<h2 style="margin-bottom:4px">手机 Orca 填写 / 扫码</h2>`)
+	sb.WriteString(`<p style="font-size:12px;color:#5C6963;margin:0 0 10px">填进 Orca Set up Mobile 的「自定义地址」后再生成二维码</p>`)
 	sb.WriteString(fmt.Sprintf(`<p style="font-size:22px;letter-spacing:.05em">%s</p>`, phoneAddr))
 	sb.WriteString(`<svg width="` + strconv.Itoa(w) + `" height="` + strconv.Itoa(w) + `" viewBox="0 0 ` + strconv.Itoa(size) + ` ` + strconv.Itoa(size) + `">`)
 	for y := 0; y < size; y++ {
@@ -219,7 +220,7 @@ func showQR() {
 			}
 		}
 	}
-	sb.WriteString(`</svg><p style="color:#5C6963">配对二维码由 Orca 桌面端生成（Set up Mobile）</p></body>`)
+	sb.WriteString(`</svg><p style="color:#5C6963">配对二维码由 Orca 桌面端生成（Set up Mobile → 地址选「自定义地址」）</p></body>`)
 	out := filepath.Join(os.TempDir(), "tunnelport-qr.html")
 	_ = os.WriteFile(out, []byte(sb.String()), 0o644)
 	openBrowser(out)

@@ -161,7 +161,7 @@ func runServe(flagPort int, flagBind, flagToken string, flagPublic int, flagHeal
 	// 独立模式下的服务端口冲突顺延（FR-8.2）；三连模式已在 NextFreeBase 保证整块空闲
 	if customIndividual {
 		if alt := detect.NextFreePort(publicPort, ctrl); alt != publicPort {
-			fmt.Printf("⚠ 端口 %d 被占用，已自动改用 %d。手机 Orca 请填 %s:%d\n", publicPort, alt, entryHost, alt)
+			fmt.Printf("⚠ 端口 %d 被占用，已自动改用 %d。Orca「自定义地址」请填 %s:%d\n", publicPort, alt, entryHost, alt)
 			publicPort = alt
 		}
 		if alt := detect.NextFreePort(healthPort, ctrl, publicPort); alt != healthPort {
@@ -209,7 +209,7 @@ func runServe(flagPort int, flagBind, flagToken string, flagPublic int, flagHeal
 ──────────────────────────────────────────────────
  中继已启动  %s
 
- 入口地址（手机 Orca 填这个）
+ 入口地址（填进 Orca 配对页的「自定义地址」）
    %s
 
  token（连电脑时用，仅显示这一次）

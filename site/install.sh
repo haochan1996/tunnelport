@@ -156,9 +156,9 @@ cat <<'NEXT'
 下一步（共约 3 分钟）：
 
  serve 模式：① 防火墙放行上面提示的端口段
-            ② 入口地址粘贴到 Orca 桌面端「自定义网络地址」
+            ② 入口地址填进 Orca 桌面端配对页的「自定义地址」
             ③ 桌面机运行 tp connect <配对链接>
- connect 模式：地址粘贴进 Orca → Set up Mobile → 手机扫码
+ connect 模式：地址填进 Orca「自定义地址」→ Set up Mobile → 手机扫码
 
  serve 模式：token 已落盘 /etc/tunnelport，任何时候跑
             tp status --show-pairing 可重打配对链接（任何用户均可）

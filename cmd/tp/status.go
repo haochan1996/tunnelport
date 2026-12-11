@@ -28,7 +28,7 @@ func statusCmd() *cobra.Command {
 			}
 			fmt.Printf("tunnelport · %s · %s\n", s.Role, s.Version)
 			fmt.Println("────────────────────────────────────────")
-			fmt.Printf("  入口地址    %s   ← 粘贴进 Orca\n", s.Entry)
+			fmt.Printf("  入口地址    %s   ← 填进 Orca 配对页的「自定义地址」\n", s.Entry)
 			fmt.Printf("  控制通道    %s\n", s.Control)
 			fmt.Printf("  token 指纹  %s\n", s.TokenFP)
 			fmt.Printf("  更新时间    %s\n", s.UpdatedAt)

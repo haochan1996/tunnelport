@@ -17,7 +17,7 @@ func PairURL(host string, port int, token, fp string) string {
 	return fmt.Sprintf("tunnelport://%s:%d%s#%s", host, port, q, token)
 }
 
-// EntryURL 手机 Orca 填写的地址（host:port）。
+// EntryURL 入口地址（host:port），填进 Orca 配对页的「自定义地址」。
 func EntryURL(host string, port int) string {
 	return fmt.Sprintf("%s:%d", host, port)
 }

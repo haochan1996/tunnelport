@@ -247,10 +247,10 @@ func runConnect(tokenArg, flagHost string, flagPort, flagLocal int, flagLocalHos
 ──────────────────────────────────────────────────
  已连接中继 %s:%d  %s  (tls=%s)  ✓ 链路就绪
 
- ② 把下面的地址粘贴到 Orca 桌面端「自定义网络地址」:
+ ② 把下面的地址填进 Orca 桌面端配对页的「自定义地址」:
    %s
 
- ③ 手机配对：Orca 桌面端 Set up Mobile → 生成配对二维码 → 手机 Orca 扫码
+ ③ 手机配对：Orca 桌面端 Set up Mobile → 地址选「自定义地址」→ 生成配对二维码 → 手机 Orca 扫码
 
  验证外部可达（手机 4G 打开）:
    %s
