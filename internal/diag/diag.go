@@ -56,11 +56,24 @@ func Relay(host string, controlPort int) Result {
 		}
 		return r
 	}
-	fp, err := detect.TLSDial(host, controlPort)
-	if err != nil {
-		kind, hint := detect.ClassifyNetErr(err)
-		r.Fact = fmt.Sprintf("TCP 通（%dms）但 TLS 握手失败（%s）", rtt.Milliseconds(), kind)
-		r.Action = hint
+	// TLS 握手带重试：云服务器瞬时不响应（重启/迁移/限流）会造成单次
+	// 探测假阴性（TCP 9ms 通、TLS 却 timeout），而隧道本身是长连接 +
+	// 自动重连，单次失败不代表链路坏（v1.0.42）。
+	var fp string
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if attempt > 1 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		fp, lastErr = detect.TLSDial(host, controlPort)
+		if lastErr == nil {
+			break
+		}
+	}
+	if lastErr != nil {
+		kind, hint := detect.ClassifyNetErr(lastErr)
+		r.Fact = fmt.Sprintf("TCP 通（%dms）但 TLS 握手失败（%s，重试 3 次）", rtt.Milliseconds(), kind)
+		r.Action = hint + "；隧道仍会自动重连，若持续失败再排查"
 		return r
 	}
 	_ = fp
