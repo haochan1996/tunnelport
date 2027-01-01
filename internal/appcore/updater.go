@@ -1,9 +1,8 @@
-package main
+package appcore
 
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/egoist/mygo"
 	"io"
 	"net/http"
 	"os"
@@ -17,8 +16,9 @@ import (
 	"time"
 )
 
-// version 由 CI -ldflags 注入（tag 名）。
-var version = "dev"
+// QuitHook 更新后重启：各 UI 实现自己的优雅退出（mygo.Quit / nsgo Quit）。
+// nil = 只替换文件不重启。
+var QuitHook func()
 
 // UpdateDTO 版本检查结果。
 type UpdateDTO struct {
@@ -41,9 +41,9 @@ type ghRelease struct {
 	} `json:"assets"`
 }
 
-// latestTag 取最新非 draft 版本。多源收集、取最大版本号——
+// LatestTag 取最新非 draft 版本。多源收集、取最大版本号——
 // 单一来源可能被代理缓存或发布后索引延迟返回旧值（v1.0.5 加固）。
-func latestTag() (tag, pageURL string, rel *ghRelease, err error) {
+func LatestTag() (tag, pageURL string, rel *ghRelease, err error) {
 	var cands []string
 	noRedirect := &http.Client{
 		Timeout: 15 * time.Second,
@@ -98,7 +98,7 @@ func latestTag() (tag, pageURL string, rel *ghRelease, err error) {
 	// 取最大版本
 	best := cands[0]
 	for _, c := range cands[1:] {
-		if compareVersions(c, best) > 0 {
+		if CompareVersions(c, best) > 0 {
 			best = c
 		}
 	}
@@ -112,10 +112,11 @@ func latestTag() (tag, pageURL string, rel *ghRelease, err error) {
 	return best, pageURL, nil, nil
 }
 
-// CheckUpdate 对比 GitHub Releases 最新版。
-func (App) CheckUpdate() (UpdateDTO, error) {
-	out := UpdateDTO{Current: version, Latest: version}
-	tag, page, rel, err := latestTag()
+// CheckUpdate 对比 GitHub Releases 最新版（current 由调用方注入，
+// 各自的 ldflags -X main.version 落到这里）。
+func CheckUpdate(current string) (UpdateDTO, error) {
+	out := UpdateDTO{Current: current, Latest: current}
+	tag, page, rel, err := LatestTag()
 	if err != nil {
 		return out, err
 	}
@@ -123,8 +124,8 @@ func (App) CheckUpdate() (UpdateDTO, error) {
 		page = "https://github.com/haochan1996/tunnelport/releases/tag/" + tag
 	}
 	out.Latest, out.ReleaseURL = tag, page
-	out.HasUpdate = compareVersions(tag, version) > 0
-	want := assetName()
+	out.HasUpdate = CompareVersions(tag, current) > 0
+	want := AssetName()
 	if rel != nil {
 		for _, a := range rel.Assets {
 			if a.Name == want {
@@ -174,7 +175,7 @@ func (pr *progressReader) Read(b []byte) (int, error) {
 }
 
 // StartUpdate 启动后台更新（幂等：进行中直接返回）。
-func (App) StartUpdate() (string, error) {
+func StartUpdate() (string, error) {
 	upd.mu.Lock()
 	if upd.running {
 		upd.mu.Unlock()
@@ -183,7 +184,7 @@ func (App) StartUpdate() (string, error) {
 	upd.running, upd.stage, upd.percent, upd.message = true, "downloading", -1, ""
 	upd.mu.Unlock()
 	go func() {
-		msg, err := runUpdate()
+		msg, err := RunUpdate()
 		upd.mu.Lock()
 		defer upd.mu.Unlock()
 		upd.running = false
@@ -197,7 +198,7 @@ func (App) StartUpdate() (string, error) {
 }
 
 // UpdateProgress 查询更新进度（界面轮询）。
-func (App) UpdateProgress() (map[string]any, error) {
+func UpdateProgress() map[string]any {
 	upd.mu.Lock()
 	defer upd.mu.Unlock()
 	return map[string]any{
@@ -205,12 +206,16 @@ func (App) UpdateProgress() (map[string]any, error) {
 		"stage":   upd.stage,
 		"percent": upd.percent,
 		"message": upd.message,
-	}, nil
+	}
 }
 
-// runUpdate：检查 → 下载（带进度）→ 原位替换。
-func runUpdate() (string, error) {
-	u, err := (&App{}).CheckUpdate()
+// RunUpdate：检查 → 下载（带进度）→ 原位替换。
+func RunUpdate() (string, error) {
+	exe := exePath
+	if exe == "" {
+		exe, _ = os.Executable()
+	}
+	u, err := CheckUpdate(Version)
 	if err != nil {
 		return "", err
 	}
@@ -249,10 +254,6 @@ func runUpdate() (string, error) {
 			upd.message = speed
 			upd.mu.Unlock()
 		}}
-	exe := exePath
-	if exe == "" {
-		exe, _ = os.Executable()
-	}
 	tmp := exe + ".new"
 	f, err := os.Create(tmp)
 	if err != nil {
@@ -281,20 +282,24 @@ func runUpdate() (string, error) {
 	return "已更新到 " + u.Latest + "，重启应用生效", nil
 }
 
-// DoUpdate 同步版更新（界面已改用 StartUpdate/UpdateProgress，保留兼容）。
-func (App) DoUpdate() (string, error) {
-	return runUpdate()
-}
+// exePath 由各 UI main 在启动时设置（更新"改名替换"后 os.Executable 会漂移）。
+var exePath string
 
-// Restart 重启应用 —— 稳定版（v1.0.31）：
+// Version 由 CI -ldflags 注入（tag 名）。
+var Version = "dev"
+
+// SetExePath 启动时捕获本程序路径（v1.0.34）。
+func SetExePath(p string) { exePath = p }
+
+// RestartApp 重启应用 —— 稳定版（v1.0.31）：
 // 直接拉起新进程（不经 PowerShell/cmd 中间人，消灭转义/延时/临时脚本三个故障源），
-// 新进程带 --restart 轮询等单实例锁；旧进程优雅退出 + 强制退出兜底，保证锁必释放。
-func (App) Restart() error {
+// 新进程带 --restart 轮询等单实例锁；旧进程经 QuitHook 优雅退出 + 强制退出兜底。
+func RestartApp() error {
 	exe := exePath
 	if exe == "" {
 		exe, _ = os.Executable()
 	}
-	// 不能用 hiddenCmd：其 HideWindow/STARTF_SHOWWINDOW 会把新进程主窗口也置隐藏
+	// 不能用 HiddenCmd：其 HideWindow/STARTF_SHOWWINDOW 会把新进程主窗口也置隐藏
 	// （进程活着、窗口不显示——"更新后没打开主程序"的根因，v1.0.35）
 	cmd := exec.Command(exe, "--restart")
 	cmd.Dir = filepath.Dir(exe)
@@ -303,23 +308,21 @@ func (App) Restart() error {
 	}
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		quitting = true
-		mygo.App.Quit()
-		// 兜底：webview 拆解偶发卡死导致进程不退 → 强制退出，互斥体必释放
+		if QuitHook != nil {
+			QuitHook()
+		}
+		// 兜底：UI 拆解偶发卡死导致进程不退 → 强制退出，互斥体必释放
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
 	}()
 	return nil
 }
 
-// assetName 当前平台对应的发布资产名。
-func assetName() string {
+// AssetName 当前平台对应的发布资产名（与 release.yml 的产物命名一致）。
+func AssetName() string {
 	base := "tunnelport"
 	if exe, err := os.Executable(); err == nil {
-		n := filepath.Base(exe)
-		if strings.HasPrefix(n, "tp") && !strings.HasPrefix(n, "tunnelport") {
-			base = "tp"
-		}
+		base = assetBase(filepath.Base(exe))
 	}
 	ext := ""
 	if runtime.GOOS == "windows" {
@@ -328,8 +331,19 @@ func assetName() string {
 	return fmt.Sprintf("%s_%s_%s%s", base, runtime.GOOS, runtime.GOARCH, ext)
 }
 
-// 简单版本比较：v0.1.1 > v0.1.0
-func compareVersions(a, b string) int {
+// assetBase 可执行文件名 → 发布资产名前缀。
+func assetBase(name string) string {
+	switch {
+	case strings.HasPrefix(name, "tp-app-nsgo") || strings.HasPrefix(name, "tunnelport-nsgo"):
+		return "tunnelport-nsgo"
+	case strings.HasPrefix(name, "tp") && !strings.HasPrefix(name, "tunnelport"):
+		return "tp"
+	}
+	return "tunnelport"
+}
+
+// CompareVersions 简单版本比较：v0.1.1 > v0.1.0。
+func CompareVersions(a, b string) int {
 	pa, pb := verParts(a), verParts(b)
 	for i := 0; i < 3; i++ {
 		if pa[i] != pb[i] {
@@ -353,7 +367,7 @@ func verParts(v string) [3]int {
 }
 
 // OpenURL 用系统浏览器打开链接。
-func (App) OpenURL(u string) error {
+func OpenURL(u string) error {
 	var c *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":

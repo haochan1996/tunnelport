@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/haochan1996/tunnelport/internal/appcore"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -72,23 +73,23 @@ func TestResetPairing(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
 
-	saveLastURL("tunnelport://example.com:30000?public=1&fp=x#TEST")
-	if readLastURL() == "" {
+	appcore.SaveLastURL("tunnelport://example.com:30000?public=1&fp=x#TEST")
+	if appcore.ReadLastURL() == "" {
 		t.Fatal("saveLastURL 后读不到")
 	}
 	if err := (App{}).ResetPairing(); err != nil {
 		t.Fatal(err)
 	}
-	if readLastURL() != "" {
+	if appcore.ReadLastURL() != "" {
 		t.Error("ResetPairing 未清除留存配对码")
 	}
 }
 
 // TestPauseNotRunning 无引擎时暂停应报错而非静默。
 func TestPauseNotRunning(t *testing.T) {
-	st.mu.Lock()
-	st.eng = nil
-	st.mu.Unlock()
+	st.Mu.Lock()
+	st.Eng = nil
+	st.Mu.Unlock()
 	if err := (App{}).Pause(); err == nil {
 		t.Error("隧道未运行时 Pause 应返回错误")
 	}

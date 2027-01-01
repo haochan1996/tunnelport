@@ -28,3 +28,4 @@ package-lock.json
 angelfish/
 
 fix-serve-connect-2/
+cmd/tp-app-nsgo/tab-*.png
